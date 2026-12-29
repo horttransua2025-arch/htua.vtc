@@ -93,113 +93,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    async function fetchViaProxies(targetUrl) {
-        const attempts = [
-            {
-                label: 'allorigins-raw',
-                run: async () => {
-                    const response = await fetchWithTimeout(`https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}&_r=${Date.now()}`, 8000);
-                    if (response.ok) return await response.text();
-                    return '';
-                }
-            },
-            {
-                label: 'allorigins-get',
-                run: async () => {
-                    const response = await fetchWithTimeout(`https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}&_r=${Date.now()}`, 8000);
-                    if (response.ok) {
-                        const json = await response.json();
-                        return json?.contents || '';
-                    }
-                    return '';
-                }
-            },
-            {
-                label: 'codetabs',
-                run: async () => {
-                    const response = await fetchWithTimeout(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}&_r=${Date.now()}`, 8000);
-                    if (response.ok) return await response.text();
-                    return '';
-                }
-            },
-            {
-                label: 'corsproxy',
-                run: async () => {
-                    const response = await fetchWithTimeout(`https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}&_r=${Date.now()}`, 8000);
-                    if (response.ok) return await response.text();
-                    return '';
-                }
-            }
-        ];
-
-        for (const attempt of attempts) {
-            try {
-                const text = await attempt.run();
-                if (text && text.length > 500) return text;
-                console.warn(`Partners proxy "${attempt.label}" returned empty/short content`);
-            } catch (e) {
-                console.warn(`Partners proxy "${attempt.label}" failed:`, e);
-            }
-        }
-
-        return '';
-    }
-
-    function findPartnersContainer(doc) {
-        const gridCandidates = doc.querySelectorAll('div[style*="grid-template-columns"]');
-        for (const candidate of gridCandidates) {
-            if (candidate.querySelector('a[href*="/vtc/"] img[src*="/images/vtc/logo/"]')) {
-                return candidate;
-            }
-        }
-
-        const partnerLinks = doc.querySelectorAll('.fa-handshake');
-        let byIconContainer = null;
-        partnerLinks.forEach(el => {
-            const panel = el.closest('.panel-profile');
-            if (panel) {
-                byIconContainer = panel.querySelector('div[style*="display: grid"]');
-            }
-        });
-        if (byIconContainer) return byIconContainer;
-
-        const anyLogoImg = doc.querySelector('a[href*="/vtc/"] img[src*="/images/vtc/logo/"]');
-        return anyLogoImg?.parentElement?.parentElement || null;
+    function mapPartnership(partnership) {
+        const other = partnership.sender.id === VTC_ID ? partnership.receiver : partnership.sender;
+        return {
+            id: other.id,
+            name: other.name,
+            logo: other.logo,
+            url: `https://truckersmp.com/vtc/${other.id}`
+        };
     }
 
     try {
-        const targetUrl = `https://truckersmp.com/vtc/${VTC_ID}`;
-        const htmlText = await fetchViaProxies(targetUrl);
+        const response = await fetchWithTimeout(`https://api.truckersmp.com/v2/vtc/${VTC_ID}/partners`, 8000);
+        if (!response.ok) throw new Error(`API request failed with status ${response.status}`);
 
-        if (!htmlText) throw new Error('Failed to fetch HTML page from all proxies');
+        const json = await response.json();
+        if (json.error) throw new Error('API returned an error');
 
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(htmlText, 'text/html');
+        const partnerships = json.response?.[0]?.partners || [];
+        const mappedPartners = partnerships.map(mapPartnership);
 
-        const partnersContainer = findPartnersContainer(doc);
-
-        if (!partnersContainer) throw new Error('Partners element not found in HTML');
-
-        const parsedLinks = partnersContainer.querySelectorAll('a[href*="/vtc/"]');
-        const mappedPartners = [];
-
-        parsedLinks.forEach(a => {
-            const img = a.querySelector('img');
-            let name = a.getAttribute('data-original-title') || img?.getAttribute('alt') || 'Unknown VTC';
-
-            name = name.replace("'s VTC logo", "").replace(/[\u200B-\u200F\uFEFF]/g, '').trim();
-
-            if (img) {
-                mappedPartners.push({
-                    id: a.getAttribute('href').split('/').pop(),
-                    name: name,
-                    logo: img.getAttribute('src'),
-                    url: a.getAttribute('href')
-                });
-            }
-        });
-
-        if (mappedPartners.length === 0) throw new Error('No partners parsed');
+        if (mappedPartners.length === 0) throw new Error('No partners returned');
 
         renderMarqueeTrack(mappedPartners);
 

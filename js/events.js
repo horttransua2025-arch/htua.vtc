@@ -1,223 +1,88 @@
 document.addEventListener('DOMContentLoaded', async () => {
-
-    const VTC_ID = 82292;
-
-    const API_URL = `https://api.truckersmp.com/v2/vtc/${VTC_ID}/events/attending`;
-
+    const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8RacAef2RAJYsJHBGj8m001g-m4p3kA_WnxBhYh7nKDu02ZXD7U_bSfvYEsX5hpn9g1nxe7tV8B9W/pub?output=csv';
     const grid = document.getElementById('events-grid');
-
     const skeleton = document.getElementById('events-skeleton');
-
     if (!grid) return;
 
-    function formatDate(dateStr) {
-
-        if (!dateStr) return '—';
-
-        const d = new Date(dateStr);
-
-        if (isNaN(d)) return dateStr;
-
-        return d.toLocaleDateString('uk-UA', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-        });
-
+    function parseCSV(text) {
+        const rows = [[]];
+        let cell = '', quoted = false;
+        for (let i = 0; i < text.length; i++) {
+            const c = text[i];
+            if (quoted) {
+                if (c !== '"') cell += c;
+                else if (text[i + 1] === '"') { cell += '"'; i++; }
+                else quoted = false;
+            } else if (c === '"') quoted = true;
+            else if (c === ',') { rows[rows.length - 1].push(cell); cell = ''; }
+            else if (c === '\n') { rows[rows.length - 1].push(cell); cell = ''; rows.push([]); }
+            else if (c !== '\r') cell += c;
+        }
+        rows[rows.length - 1].push(cell);
+        return rows;
     }
 
-    function countVtcs(vtcs) {
+    const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    const isUrl = s => /^https?:\/\//i.test(s);
+    const has = s => s && !['-', '—'].includes(s);
 
-        if (!vtcs) return 0;
+    // Порядок стовпців у таблиці (A = 0). Якщо переставите стовпці, змініть числа.
+    const COL = { date: 2, type: 3, name: 4, org: 5, gather: 6, start: 7, from: 8, to: 9, dlc: 10,
+        radio: 11, server: 12, truck: 13, cargo: 14, banner: 15, slot: 16, game: 17, distance: 18,
+        trailer: 19, lead: 20, link: 21, important: 22 };
 
-        if (Array.isArray(vtcs)) return vtcs.length;
-
-        const confirmed = Array.isArray(vtcs.confirmed) ? vtcs.confirmed.length : 0;
-
-        const unsure = Array.isArray(vtcs.unsure) ? vtcs.unsure.length : 0;
-
-        return confirmed + unsure;
-
+    function toEvent(row) {
+        const ev = {};
+        for (const key in COL) ev[key] = (row[COL[key]] || '').trim();
+        const m = ev.date.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+        if (!m || !ev.name) return null;
+        ev.day = new Date(+m[3], m[2] - 1, +m[1]);
+        return ev;
     }
 
     function buildCard(ev) {
-
-        const card = document.createElement('a');
-
-        card.className = 'event-card';
-
-        card.href = `https://truckersmp.com/events/${ev.id}`;
-
-        card.target = '_blank';
-
-        card.rel = 'noopener noreferrer';
-
-        const cover = ev.banner || ev.map || 'images/logo.png';
-
-        const game = ev.game === 'ETS2'
-            ? 'Euro Truck Simulator 2'
-            : ev.game === 'ATS'
-                ? 'American Truck Simulator'
-                : (ev.game || '—');
-
-        const type = ev.type || '';
-
-        const server = ev.server?.name || '—';
-
-        const attending = ev.attendances?.confirmed ?? 0;
-
-        const unsure = ev.attendances?.unsure ?? 0;
-
-        const vtcs = countVtcs(ev.vtcs);
-
-        const date = formatDate(ev.start_at);
-
+        const card = document.createElement('article');
+        card.className = 'event-card' + (ev.important && !/^(false|ні|0)$/i.test(ev.important) ? ' event-card--important' : '');
+        const line = (label, value) => has(value) ? `<div><b>${label}:</b> ${esc(value)}</div>` : '';
+        const link = (label, url) => isUrl(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>` : '';
         card.innerHTML = `
             <div class="event-card__cover">
-                <img src="${cover}" alt="${ev.name}" loading="lazy" onerror="this.src='images/logo.png'">
-                <div class="event-card__cover-overlay"></div>
-                ${type ? `<span class="event-card__type">${type}</span>` : ''}
+                <img src="${esc(isUrl(ev.banner) ? ev.banner : 'images/logo.png')}" alt="${esc(ev.name)}" loading="lazy" referrerpolicy="no-referrer">
+                ${ev.type ? `<span class="event-card__type">${esc(ev.type)}</span>` : ''}
             </div>
-
             <div class="event-card__body">
-                <h3 class="event-card__title">${ev.name}</h3>
-
-                <ul class="event-card__meta">
-                    <li>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <rect x="3" y="4" width="18" height="18" rx="2"/>
-                            <path d="M16 2v4M8 2v4M3 10h18"/>
-                        </svg>
-                        <span>${date}</span>
-                    </li>
-
-                    <li>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <rect x="2" y="3" width="20" height="14" rx="2"/>
-                            <path d="M8 21h8M12 17v4"/>
-                        </svg>
-                        <span>${game}</span>
-                    </li>
-
-                    <li>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <rect x="2" y="2" width="20" height="8" rx="2"/>
-                            <rect x="2" y="14" width="20" height="8" rx="2"/>
-                            <path d="M6 6h.01M6 18h.01"/>
-                        </svg>
-                        <span>${server}</span>
-                    </li>
-                </ul>
-
-                <div class="event-card__footer">
-                    <div class="event-card__attendees">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                            <circle cx="9" cy="7" r="4"/>
-                            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-                            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-                        </svg>
-
-                        <span class="badge badge--blue">${attending}</span>
-                        <span class="badge badge--orange">${unsure}</span>
-                    </div>
-
-                    <div class="event-card__vtcs">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/>
-                            <path d="M19 18h2a1 1 0 0 0 1-1v-5.14a1 1 0 0 0-.293-.707l-4-4A1 1 0 0 0 17 7h-3v11"/>
-                            <circle cx="7.5" cy="18.5" r="2.5"/>
-                            <circle cx="17.5" cy="18.5" r="2.5"/>
-                        </svg>
-
-                        <span class="badge badge--cyan">${vtcs}</span>
-                    </div>
+                <h3 class="event-card__title">${esc(ev.name)}</h3>
+                ${line('Дата', ev.date)}${line('Збір', ev.gather)}${line('Старт', ev.start)}
+                ${line('Звідки', ev.from)}${line('Куди', ev.to)}
+                <details><summary>Вся інформація</summary>
+                    ${line('Організатор', ev.org)}${line('Сервер', ev.server)}${line('Гра', ev.game)}
+                    ${line('Дистанція', ev.distance)}${line('DLC', ev.dlc)}${line('Вантажівка', ev.truck)}
+                    ${line('Причіп', ev.trailer)}${line('Вантаж', ev.cargo)}${line('Відповідальний', ev.lead)}
+                    ${isUrl(ev.radio) ? '' : line('Радіозв’язок', ev.radio)}
+                </details>
+                <div class="event-card__links">
+                    ${link('Подія', ev.link)}${link('Маршрут', ev.banner)}${link('Слот', ev.slot)}${link('Радіо', ev.radio)}
                 </div>
             </div>`;
-
+        const img = card.querySelector('img');
+        img.onerror = () => { img.onerror = null; img.src = 'images/logo.png'; };
         return card;
-
     }
 
-    function render(events) {
-
+    try {
+        const res = await fetch(CSV_URL, { cache: 'no-store' });
+        if (!res.ok) throw new Error(res.status);
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const events = parseCSV(await res.text()).map(toEvent)
+            .filter(ev => ev && ev.day >= today)
+            .sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
+        grid.innerHTML = events.length ? '' : '<p>Запланованих подій поки немає.</p>';
+        events.forEach(ev => grid.appendChild(buildCard(ev)));
+    } catch (e) {
+        console.error(e);
+        grid.innerHTML = '<p>Не вдалося завантажити події. Оновіть сторінку пізніше.</p>';
+    } finally {
         if (skeleton) skeleton.remove();
-
-        grid.innerHTML = '';
-
-        if (!events.length) {
-            grid.innerHTML = '<p class="events__empty">Наразі подій немає</p>';
-            return;
-        }
-
-        events
-            .sort((a, b) => new Date(a.start_at) - new Date(b.start_at))
-            .forEach(ev => grid.appendChild(buildCard(ev)));
-
     }
-
-    function extractEvents(json) {
-
-        if (Array.isArray(json)) return json;
-
-        if (Array.isArray(json.response)) return json.response;
-
-        if (json.response && Array.isArray(json.response.upcoming)) return json.response.upcoming;
-
-        if (json.response && Array.isArray(json.response.attending)) return json.response.attending;
-
-        if (json.contents) {
-            const inner = JSON.parse(json.contents);
-            return extractEvents(inner);
-        }
-
-        console.log('Unknown response shape:', JSON.stringify(json).slice(0, 300));
-
-        return [];
-
-    }
-
-    async function tryFetch(fetchFn) {
-
-        const res = await fetchFn();
-
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-        const json = await res.json();
-
-        return extractEvents(json);
-
-    }
-
-    const strategies = [
-        () => fetch(API_URL),
-        () => fetch(`https://corsproxy.io/?${encodeURIComponent(API_URL)}`),
-        () => fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(API_URL)}`),
-        () => fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(API_URL)}`),
-    ];
-
-    for (const strategy of strategies) {
-
-        try {
-
-            const events = await tryFetch(strategy);
-
-            render(events);
-
-            return;
-
-        } catch (e) {
-
-            console.warn('Strategy failed:', e.message);
-
-        }
-
-    }
-
-    if (skeleton) skeleton.remove();
-
-    grid.innerHTML = '<p class="events__empty">Не вдалося завантажити події</p>';
-
 });
